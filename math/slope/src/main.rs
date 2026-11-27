@@ -63,8 +63,10 @@ fn _main(mut fsm: FilesystemManager) -> Result<()> {
             let filepath = filepath.with_extension("lean");
             let mut f = std::fs::File::create(&filepath)?;
             lean_files.sort_by(|a, b| a.import().cmp(&b.import()));
+            writeln!(f, "module")?;
+            writeln!(f)?;
             for lean_file in lean_files {
-                writeln!(f, "import {}", lean_file.import())?;
+                writeln!(f, "public import {}", lean_file.import())?;
             }
             // Only applicable in mathlib
             // writeln!(f, "set_option linter.style.longLine false")?;

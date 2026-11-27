@@ -1,3 +1,8 @@
+/-
+Copyright (c) 2026 Nguyen Vu Khang. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Nguyen Vu Khang
+-/
 module
 
 import Mathlib.Tactic.Lemma
@@ -52,4 +57,4 @@ theorem Group.inv_eq_of_mul_eq_one_right (a b : G) : a * b = 1 → a⁻¹ = b
   exact h.symm -- ∎
 
 end PendanticOnigiri
-end section
+end
