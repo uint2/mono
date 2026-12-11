@@ -6,6 +6,12 @@ Authors: Nguyen Vu Khang
 module
 
 public import Mathlib.Algebra.Group.Defs
+import Mathlib.Algebra.Group.Defs
+import Mathlib.Data.ZMod.Basic
+import Mathlib.Basic.Real.Basic
+import Onigiri.Tools.AssertGoal
+import Onigiri.EasyCalc
+import Mathlib.Data.Finset.Insert
 
 /-! Something. -/
 
@@ -55,4 +61,16 @@ public theorem formsGroup (G : Type u) (φ : G → G → G)
   refine Nonempty.intro ?_
   exact CustomGroup G φ identity inv one_mul inv_mul_cancel mul_assoc
 
--- public theorem noInverseNoGroup (G : Type u)
+-- structure CustomSubgroup (α : Type u) where
+--   carrier : Set α
+--   /-- The identity element -/
+--   one : α
+--   inv : α → α
+--   op : α → α → α
+--   op_mem {a b : α} : a ∈ carrier → b ∈ carrier → op a b ∈ carrier
+--   inv_mem {a : α} : inv a ∈ carrier
+--   one_mem : one ∈ carrier
+--   op_assoc (a b c : α) : op (op a b) c = op a (op b c)
+--   one_op {a : α} : a ∈ carrier → op one a = a
+--   op_one {a : α} : a ∈ carrier → op a one = a
+--   inv_op_cancel {a : α} : a ∈ carrier → op (inv a) a = one

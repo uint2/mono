@@ -5,6 +5,8 @@ Authors: Nguyen Vu Khang
 -/
 module
 
+import Mathlib.Analysis.SpecialFunctions.Log.Base
+import Mathlib.Algebra.Order.Floor.Defs
 import Mathlib.Algebra.Group.Defs
 import Mathlib.Data.ZMod.Basic
 import Mathlib.Basic.Real.Basic
@@ -515,3 +517,66 @@ theorem problem_6f : IsEmpty { g : AddSubgroup ℚ // g.carrier = { q | q.den �
   exact this <| G.add_mem h₂ h₃ -- ∎
 
 end Problem6
+
+section Problem7
+
+@[instance_reducible]
+noncomputable def problem7 : AddCommGroup (Set.Ico (0 : ℝ) 1)
+  := by --
+  let S₁ := Set.Ico (0 : ℝ) 1
+  have h₀ : 0 ∈ S₁ := ⟨le_refl 0, zero_lt_one⟩
+  have l₁ (x : ℝ) : x - ⌊x⌋ ∈ S₁ := by
+    refine ⟨?_, ?_⟩
+    · exact sub_nonneg_of_le (Int.floor_le x)
+    · exact sub_lt_iff_lt_add'.mpr (Int.lt_floor_add_one x)
+  let z₀ : S₁ := ⟨0, h₀⟩
+  let φ (x y : S₁) : S₁ := ⟨x.val + y.val - ⌊x.val + y.val⌋, l₁ (x.val + y.val)⟩
+  let ψ (x : S₁) : S₁ := ⟨-x.val - ⌊-x.val⌋, l₁ (-x.val)⟩
+  let hAddZeroClass : AddZeroClass S₁ := {
+      zero := z₀
+      add := φ
+      add_zero a := by
+        change φ a z₀ = a
+        dsimp only [φ, z₀]
+        rw [add_zero]
+        rw [Subtype.mk.injEq]
+        rw [sub_eq_self]
+        rw [Int.cast_eq_zero]
+        rw [Int.floor_eq_zero_iff]
+        exact a.prop
+      zero_add a := by
+        change φ z₀ a = a
+        dsimp only [φ, z₀]
+        rw [zero_add]
+        rw [Subtype.mk.injEq]
+        rw [sub_eq_self]
+        rw [Int.cast_eq_zero]
+        rw [Int.floor_eq_zero_iff]
+        exact a.prop
+    }
+  let hNeg : Neg S₁ := { neg := ψ }
+  let hSub : Sub S₁ := { sub x y := x + -y }
+  exact {
+    add_assoc a b c := by
+      change φ (φ a b) c = φ a (φ b c)
+      dsimp only [φ]
+      rw [Subtype.mk.injEq]
+      simp only [Int.self_sub_floor, Int.fract_fract_add, Int.fract_add_fract]
+      rw [add_assoc]
+    neg_add_cancel a := by
+      change φ (ψ a) a = 0
+      dsimp only [φ, ψ]
+      rw [Subtype.mk.injEq]
+      simp only [Int.self_sub_floor, Int.fract_fract_add]
+      rw [neg_add_cancel]
+      exact Int.fract_eq_self.mpr h₀
+    nsmul := nsmulRec
+    zsmul := zsmulRec
+    add_comm a b := by
+      change φ a b = φ b a
+      dsimp only [φ]
+      rw [Subtype.mk.injEq]
+      rw [add_comm]
+  } -- ∎
+
+end Problem7
