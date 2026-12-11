@@ -42,3 +42,5 @@
 	smudge = git-lfs smudge -- %f
 	process = git-lfs filter-process
 	required = true
+[diff "sqlite3"]
+	textconv = sh -c 'sqlite3 $0 .dump'

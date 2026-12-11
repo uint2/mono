@@ -11,6 +11,7 @@ import Mathlib.Basic.Real.Basic
 import Onigiri.DnF.Chapter1.Section1.Bridge
 import Onigiri.Tools.AssertGoal
 import Onigiri.EasyCalc
+import Mathlib.Data.Finset.Insert
 
 /-! Dummit & Foote, Chapter 1, Section 1.1 Exercises. -/
 
@@ -463,5 +464,54 @@ theorem problem_6e : Nonempty { g : AddSubgroup ℚ // g.carrier = { q | q.den =
           exact Rat.neg_den a
     }
   · rfl -- ∎
+
+theorem problem_6f : IsEmpty { g : AddSubgroup ℚ // g.carrier = { q | q.den ∈ ({1, 2, 3} : Set ℕ) }
+} := by --
+  let S := { q : ℚ | q.den = 1 ∨ q.den = 2 ∨ q.den = 3 }
+  by_contra h'
+  push Not at h'
+  obtain ⟨G, hG⟩ := h'
+  have hG' {q : ℚ} : q ∈ G ↔ (q.den = 1 ∨ q.den = 2 ∨ q.den = 3) := by
+    rw [<-AddSubgroup.mem_carrier, hG]
+    rfl
+  have h₂ : 2⁻¹ ∈ G.carrier := by
+    rw [hG]
+    refine Or.inr (Or.inl ?_)
+    rw [Rat.den_inv]
+    rw [Rat.num_ofNat]
+    rw [ite_eq_right two_ne_zero]
+    rfl
+  have h₃ : 3⁻¹ ∈ G.carrier := by
+    rw [hG]
+    refine Or.inr (Or.inr ?_)
+    rw [Rat.den_inv]
+    rw [Rat.num_ofNat]
+    rw [ite_eq_right three_ne_zero]
+    rfl
+  have h₆ : ((2 : ℚ)⁻¹ + 3⁻¹).den = 6 := by
+    rw [Rat.den_add]
+    have h₂ : (2 : ℚ)⁻¹.den = 2 := by
+      rw [Rat.den_inv, Rat.num_ofNat, ite_eq_right two_ne_zero]
+      rfl
+    have h₃ : (3 : ℚ)⁻¹.den = 3 := by
+      rw [Rat.den_inv, Rat.num_ofNat, ite_eq_right three_ne_zero]
+      rfl
+    rw [h₂, h₃]
+    have : (Rat.num 2).sign = 1 := by
+      exact Rat.intCast_eq_one_iff.mp rfl
+    have h₂ : (2 : ℚ)⁻¹.num = 1 := by
+      rw [Rat.num_inv]
+      rfl
+    have h₃ : (3 : ℚ)⁻¹.num = 1 := by
+      rw [Rat.num_inv]
+      rfl
+    rw [h₂, h₃]
+    simp only [one_mul, Nat.cast_ofNat]
+    change 6 / (5 : ℤ).natAbs.gcd 6 = 6
+    simp only [Int.reduceAbs, Nat.reduceGcd, Nat.div_one]
+  have : 2⁻¹ + 3⁻¹ ∉ G := by
+    rw [hG', h₆]
+    simp only [OfNat.ofNat_ne_one, Nat.reduceEqDiff, or_self, not_false_eq_true]
+  exact this <| G.add_mem h₂ h₃ -- ∎
 
 end Problem6
