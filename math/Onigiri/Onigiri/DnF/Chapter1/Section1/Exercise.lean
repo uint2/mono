@@ -5,6 +5,7 @@ Authors: Nguyen Vu Khang
 -/
 module
 
+import Mathlib.Analysis.Complex.Exponential
 import Mathlib.Analysis.SpecialFunctions.Log.Base
 import Mathlib.Algebra.Order.Floor.Defs
 import Mathlib.Algebra.Group.Defs
@@ -521,7 +522,7 @@ end Problem6
 section Problem7
 
 @[instance_reducible]
-noncomputable def problem7 : AddCommGroup (Set.Ico (0 : ℝ) 1)
+noncomputable def problem_7 : AddCommGroup (Set.Ico (0 : ℝ) 1)
   := by --
   let S₁ := Set.Ico (0 : ℝ) 1
   have h₀ : 0 ∈ S₁ := ⟨le_refl 0, zero_lt_one⟩
@@ -570,13 +571,142 @@ noncomputable def problem7 : AddCommGroup (Set.Ico (0 : ℝ) 1)
       simp only [Int.self_sub_floor, Int.fract_fract_add]
       rw [neg_add_cancel]
       exact Int.fract_eq_self.mpr h₀
-    nsmul := nsmulRec
-    zsmul := zsmulRec
     add_comm a b := by
       change φ a b = φ b a
       dsimp only [φ]
       rw [Subtype.mk.injEq]
       rw [add_comm]
+    nsmul := nsmulRec
+    zsmul := zsmulRec
   } -- ∎
 
 end Problem7
+
+section Problem8
+
+@[instance_reducible]
+noncomputable def problem_8a : Group { z : ℂ | ∃ n > 0, z ^ n = 1 }
+  := by --
+  let G := { z : ℂ | ∃ n > 0, z ^ n = 1 }
+  let e : G := ⟨1, 1, zero_lt_one, one_pow 1⟩
+  let φ (x y : G) : G := by
+    refine ⟨x.val * y.val, ?_⟩
+    obtain ⟨a, ha₀, ha⟩ := x.prop
+    obtain ⟨b, hb₀, hb⟩ := y.prop
+    refine ⟨a * b, ?_, ?_⟩
+    · exact Nat.mul_pos ha₀ hb₀
+    · rw [pow_mul]
+      rw [mul_pow]
+      rw [ha]
+      rw [one_mul]
+      rw [pow_right_comm]
+      rw [hb]
+      exact one_pow a
+  let ψ (x : G) : G := by
+    refine ⟨x.val⁻¹, ?_⟩
+    obtain ⟨n, hn₀, hn⟩ := x.prop
+    refine ⟨n, hn₀, ?_⟩
+    rw [inv_pow]
+    rw [hn]
+    exact inv_one
+  let hMulOneClass : MulOneClass G := {
+    one := e
+    mul := φ
+    one_mul a := by
+      change φ e a = a
+      dsimp only [φ, e]
+      rw [Subtype.mk.injEq, one_mul]
+    mul_one a := by
+      change φ a e = a
+      dsimp only [φ, e]
+      rw [Subtype.mk.injEq, mul_one]
+  }
+  exact {
+    mul_assoc a b c := by
+      change φ (φ a b) c = φ a (φ b c)
+      dsimp only [φ]
+      rw [Subtype.mk.injEq]
+      rw [mul_assoc]
+    inv := ψ
+    inv_mul_cancel x := by
+      change φ (ψ x) x = e
+      dsimp only [φ, ψ, e]
+      rw [Subtype.mk.injEq]
+      rw [inv_mul_eq_one₀]
+      by_contra h₀
+      have hxG : x.val ∉ G := by
+        dsimp only [G]
+        rw [Set.notMem_ofPred_iff]
+        push Not
+        intro n hn₀
+        rw [h₀]
+        rw [zero_pow hn₀.ne']
+        exact zero_ne_one
+      exact hxG x.prop
+  } -- ∎
+
+open Complex Real in
+theorem problem_8b : IsEmpty { g : AddSubgroup ℂ // g.carrier = { z : ℂ | ∃ n > 0, z ^ n = 1 } }
+  := by --
+  let S := { z : ℂ | ∃ n > 0, z ^ n = 1 }
+  by_contra h'
+  push Not at h'
+  obtain ⟨G, hG : G.carrier = S⟩ := h'
+  -- Experimental, not central to main argument.
+  have h₂ : cexp (π * I) ∈ S := by
+    refine ⟨2, zero_lt_two, ?_⟩
+    rw [exp_pi_mul_I]
+    exact neg_one_pow_two
+  -- Experimental, not central to main argument.
+  have h₂ : cexp (2 * π * I / 3) ∈ S := by
+    refine ⟨3, zero_lt_three, ?_⟩
+    rw [<-Complex.exp_mul_natCast]
+    rw [Nat.cast_ofNat]
+    rw [div_mul_cancel₀ _ <| NeZero.ne 3]
+    exact exp_two_pi_mul_I
+  -- The central idea is to show that this set is not closed under the proposed
+  -- group operation of addition, by showing that i and -1 are members but
+  -- i + (-1) ∉ G.
+  --
+  -- We show the non-inclusion by comparing the norms. (‖i + 1‖ = √2 ≠ 1 = ‖1‖)
+  have h1 : -1 ∈ G := by
+    rw [<-AddSubgroup.mem_carrier, hG]
+    exact ⟨2, zero_lt_two, neg_one_pow_two⟩
+  have hI : I ∈ G := by
+    rw [<-AddSubgroup.mem_carrier, hG]
+    exact ⟨4, zero_lt_four, I_pow_four⟩
+  have h' : I - 1 ∉ G := by
+    rw [<-AddSubgroup.mem_carrier, hG]
+    rw [Set.notMem_ofPred_iff]
+    push Not
+    intro n hn₀
+    have h₂ : ‖I - 1‖ = √2 := by
+      rw [Complex.norm_def, Complex.normSq_sub]
+      rw [normSq_I]
+      rw [normSq_one]
+      rw [map_one] -- note: starRingEnd ℂ is simply the conjugate operation.
+      rw [mul_one]
+      rw [I_re]
+      rw [mul_zero]
+      rw [sub_zero]
+      rw [one_add_one_eq_two]
+    have h₂ : ‖(I - 1) ^ n‖  = √2 ^ n := by
+      rw [Complex.norm_pow]
+      refine congrArg (· ^ n) ?_
+      rw [h₂]
+    by_contra h'
+    have h' : ‖(I - 1) ^ n‖ = 1 := by
+      rw [h']
+      exact norm_one
+    rw [h₂] at h'
+    have h₁ : √2 ^ n ≠ 1 := by
+      refine ne_of_gt ?_
+      refine (one_lt_pow_iff_of_nonneg ?_ ?_).mpr one_lt_sqrt_two
+      · exact sqrt_nonneg 2
+      · exact hn₀.ne'
+    exact h₁ h'
+  refine h' ?_
+  rw [sub_eq_add_neg]
+  exact G.add_mem hI h1 -- ∎
+
+end Problem8
