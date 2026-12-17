@@ -1,10 +1,11 @@
 // Diesel-related modules.
-mod models;
-mod schema;
+// mod models;
+// mod schema;
 
 mod store;
 
-use models::Issue;
+use serde_json::Value;
+// use models::Issue;
 use store::Store;
 
 use std::net::SocketAddr;
@@ -14,9 +15,7 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::Html;
 use axum::{Json, Router};
-use diesel::associations::HasTable;
-use diesel::prelude::*;
-use diesel::{Connection, SqliteConnection};
+use firestore::{FirestoreDb, FirestoreDbOptions};
 use serde::{Deserialize, Serialize};
 use url::Url;
 use uuid::Uuid;
@@ -49,6 +48,8 @@ const DATABASE_URL: &str = "store.sqlite";
 #[derive(Clone)]
 struct AppState {
     webauthn: Arc<Webauthn>,
+    /// Google Firestore
+    gfs: FirestoreDb,
     store: Arc<Mutex<Store>>,
 }
 
@@ -112,20 +113,41 @@ async fn register_start(
     Ok(Json(creation_challenge_response))
 }
 
+#[axum::debug_handler]
 async fn register_finish(
     State(state): State<AppState>,
     Json(req): Json<FinishRegisterRequest>,
 ) -> Result<Json<AuthStatus>, (StatusCode, String)> {
-    let mut store = state.store.lock().unwrap();
-    let registration_state = store
-        .pending_reg
-        .take()
-        .ok_or((StatusCode::BAD_REQUEST, "No pending registration".to_string()))?;
-    let passkey = state
-        .webauthn
-        .finish_passkey_registration(&req.credential, &registration_state)
-        .map_err(|e| (StatusCode::BAD_REQUEST, e.to_string()))?;
-    store.passkeys.push(passkey);
+    let username: String;
+    let serialized_passkey: String;
+    {
+        let mut store = state.store.lock().unwrap();
+        let registration_state = store
+            .pending_reg
+            .take()
+            .ok_or((StatusCode::BAD_REQUEST, "No pending registration".to_string()))?;
+        let passkey = state
+            .webauthn
+            .finish_passkey_registration(&req.credential, &registration_state)
+            .map_err(|e| (StatusCode::BAD_REQUEST, e.to_string()))?;
+        username = store.username.clone();
+        serialized_passkey = serde_json::to_string(&passkey).unwrap();
+        store.passkeys.push(passkey);
+    }
+
+    let user = User { firestore_id: "".into(), name: username, serialized_passkey };
+
+    state
+        .gfs
+        .fluent()
+        .insert()
+        .into("users")
+        .generate_document_id()
+        .object(&user)
+        .execute::<User>()
+        .await
+        .unwrap();
+
     Ok(Json(AuthStatus { ok: true, message: "Passkey registered!".to_string() }))
 }
 
@@ -169,16 +191,16 @@ async fn login_finish(
     }))
 }
 
-fn initial_state() -> AppState {
+fn initial_state(gfs: FirestoreDb) -> AppState {
     let webauthn = Arc::new(get_webauthn_instance());
     let store = Arc::new(Mutex::new(Store {
         username: "alice".to_string(),
         ..Default::default()
     }));
-    AppState { webauthn, store }
+    AppState { webauthn, store, gfs }
 }
 
-fn router() -> Router {
+fn router(gfs: FirestoreDb) -> Router {
     use axum::routing::{get, post};
 
     Router::new()
@@ -187,7 +209,7 @@ fn router() -> Router {
         .route("/register/finish", post(register_finish))
         .route("/login/start", post(login_start))
         .route("/login/finish", post(login_finish))
-        .with_state(initial_state())
+        .with_state(initial_state(gfs))
 }
 
 fn get_webauthn_instance() -> Webauthn {
@@ -202,28 +224,69 @@ fn get_webauthn_instance() -> Webauthn {
     builder.build().expect("Failed to build WebAuthn instance")
 }
 
-async fn async_main() {
-    let app = router();
+async fn init_firestore_db() -> FirestoreDb {
+    const PROJECT_ID: &str = "fleet-symbol-505423-n5";
+    const DATABASE_ID: &str = "maguro-database";
+    let opts = FirestoreDbOptions::new(PROJECT_ID.to_string())
+        .with_database_id(DATABASE_ID.to_string());
+    // Obtain this JSON key file from the Google Cloud Console "IAM & Admin",
+    // then "Service Accounts".
+    let secrets = "google-cloud-secrets.json".into();
+    FirestoreDb::with_options_service_account_key_file(opts, secrets).await.unwrap()
+}
 
-    let Ok(mut conn) = SqliteConnection::establish(DATABASE_URL) else {
-        panic!("Error connecting to {}", DATABASE_URL);
-    };
-    use schema::issues::dsl::*;
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct User {
+    /// Automatically-generated firestore ID.
+    #[serde(skip_deserializing, skip_serializing)]
+    firestore_id: String,
+    /// Username.
+    name: String,
+    /// Passkey.
+    serialized_passkey: String,
+}
 
-    let x = issues::table().load::<Issue>(&mut conn);
-    println!("{x:?}");
-    // issues::table::load(&mut conn);
+impl User {
+    pub fn passkey(&self) -> Option<Passkey> {
+        serde_json::from_str(&self.serialized_passkey).ok()
+    }
+}
 
-    // diesel::insert_into(issues)
-    //     .values([
-    //         &Issue::new(1, 1, "Live life", "Learn"),
-    //         &Issue::new(2, 3, "Make mistakes", "Learn"),
-    //     ])
-    //     .execute(&mut conn)
-    //     .unwrap();
+async fn async_main(port: Option<u16>) {
+    let gfs = init_firestore_db().await;
+    println!("{gfs:?}");
+    println!("{}", gfs.get_documents_path());
+
+    let raw_doc = gfs
+        .fluent()
+        .select()
+        .from("users")
+        .filter(|q| q.field("name").eq("root"))
+        .query()
+        .await
+        .unwrap();
+    println!("{raw_doc:?}");
+    for x in raw_doc {
+        let mut user = firestore::firestore_document_to_serializable::<User>(&x).unwrap();
+        user.firestore_id = x.name;
+        x.fields;
+    }
+
+    let user = gfs
+        .fluent()
+        .select()
+        .from("users")
+        .filter(|q| q.field("name").eq("root"))
+        .obj::<User>()
+        .query()
+        .await
+        .unwrap();
+    println!("{user:?}");
+
+    let app = router(gfs);
 
     let addr = match ENVIRONMENT {
-        Environment::Localhost => SocketAddr::from(([127, 0, 0, 1], 3000)),
+        Environment::Localhost => SocketAddr::from(([0, 0, 0, 0], port.unwrap_or(3000))),
         _ => unimplemented!(),
     };
     let listener = tokio::net::TcpListener::bind(addr).await.unwrap();
@@ -232,5 +295,7 @@ async fn async_main() {
 }
 
 fn main() {
-    tokio_runtime().block_on(async_main());
+    let argv: Vec<_> = std::env::args().collect();
+    let argv1 = argv.get(1).and_then(|v| v.parse::<u16>().ok());
+    tokio_runtime().block_on(async_main(argv1));
 }

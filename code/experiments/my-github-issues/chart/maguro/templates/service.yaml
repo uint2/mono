@@ -1,0 +1,16 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: maguro-service
+  namespace: maguro-development
+  labels:
+    app: maguro
+spec:
+  ports:
+    - port: 80
+      protocol: TCP
+      name: maguro-axum
+  selector:
+    app: maguro
+    tier: frontend
+  type: NodePort

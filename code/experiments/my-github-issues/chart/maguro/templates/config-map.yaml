@@ -1,0 +1,9 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: my-config-map-v1.0
+  namespace: maguro-development
+data:
+  BG_COLOR: '#12181B'
+  FONT_COLOR: '#FFFFFF'
+  CUSTOM_HEADER: Customized with a config map!
