@@ -5,16 +5,11 @@ Authors: Nguyen Vu Khang
 -/
 module
 
-import Mathlib.Analysis.Complex.Exponential
-import Mathlib.Analysis.SpecialFunctions.Log.Base
-import Mathlib.Algebra.Order.Floor.Defs
-import Mathlib.Algebra.Group.Defs
-import Mathlib.Data.ZMod.Basic
-import Mathlib.Basic.Real.Basic
-import Onigiri.DnF.Chapter1.Section1.Bridge
+import Mathlib.Algebra.Group.MinimalAxioms
+import Mathlib.Analysis.SpecialFunctions.Trigonometric.Basic
+import Onigiri.EasyCalc.Nat
+import Onigiri.EasyCalc.Rat
 import Onigiri.Tools.AssertGoal
-import Onigiri.EasyCalc
-import Mathlib.Data.Finset.Insert
 
 /-! Dummit & Foote, Chapter 1, Section 1.1 Exercises. -/
 
@@ -589,6 +584,7 @@ noncomputable def problem_8a : Group { z : ℂ | ∃ n > 0, z ^ n = 1 }
   := by --
   let G := { z : ℂ | ∃ n > 0, z ^ n = 1 }
   let e : G := ⟨1, 1, zero_lt_one, one_pow 1⟩
+  -- The group operation.
   let φ (x y : G) : G := by
     refine ⟨x.val * y.val, ?_⟩
     obtain ⟨a, ha₀, ha⟩ := x.prop
@@ -602,6 +598,7 @@ noncomputable def problem_8a : Group { z : ℂ | ∃ n > 0, z ^ n = 1 }
       rw [pow_right_comm]
       rw [hb]
       exact one_pow a
+  -- The inverse operation.
   let ψ (x : G) : G := by
     refine ⟨x.val⁻¹, ?_⟩
     obtain ⟨n, hn₀, hn⟩ := x.prop
@@ -710,3 +707,77 @@ theorem problem_8b : IsEmpty { g : AddSubgroup ℂ // g.carrier = { z : ℂ | �
   exact G.add_mem hI h1 -- ∎
 
 end Problem8
+
+section Problem9
+
+@[instance_reducible]
+noncomputable def problem_9a : AddGroup { s : ℝ | ∃ a b : ℚ, a + b * √2 = s }
+  := by --
+  let G := { s : ℝ | ∃ a b : ℚ, a + b * √2 = s }
+  let e : G := by
+    refine ⟨0, 0, 0, ?_⟩
+    rw [Rat.cast_zero, zero_mul, add_zero]
+  -- The group operation.
+  let φ (x y : G) : G := by
+    obtain ⟨r₁, hr₁⟩ := x
+    let p₁ := hr₁.choose
+    let q₁ := hr₁.choose_spec.choose
+    let h₁ : p₁ + q₁ * √2 = r₁ := hr₁.choose_spec.choose_spec
+    obtain ⟨r₂, hr₂⟩ := y
+    let p₂ := hr₂.choose
+    let q₂ := hr₂.choose_spec.choose
+    let h₂ : p₂ + q₂ * √2 = r₂ := hr₂.choose_spec.choose_spec
+    refine ⟨r₁ + r₂, ?_⟩
+    refine ⟨p₁ + p₂, q₁ + q₂, ?_⟩
+    rw [Rat.cast_add, Rat.cast_add]
+    rw [add_mul]
+    rw [add_add_add_comm]
+    rw [h₁, h₂]
+  -- The inverse operation.
+  let ψ (x : G) : G := by
+    obtain ⟨r, hr⟩ := x
+    let p := hr.choose
+    let q := hr.choose_spec.choose
+    let h : p + q * √2 = r := hr.choose_spec.choose_spec
+    refine ⟨-r, -p, -q, ?_⟩
+    rw [<-h]
+    rw [Rat.cast_neg]
+    rw [Rat.cast_neg]
+    rw [neg_mul]
+    rw [neg_add]
+  let hAddZeroClass : AddZeroClass G := {
+    zero := e
+    add := φ
+    add_zero g := by
+      change φ g e = g
+      dsimp only [φ, e]
+      refine Subtype.ext ?_
+      rw [Subtype.coe_mk]
+      exact add_zero _
+    zero_add g := by
+      change φ e g = g
+      dsimp only [φ, e]
+      refine Subtype.ext ?_
+      rw [Subtype.coe_mk]
+      exact zero_add _
+  }
+  let hNeg : Neg G := { neg := ψ }
+  refine AddGroup.ofLeftAxioms ?_ ?_ ?_
+  · intro a b c -- associativity
+    change φ (φ a b) c = φ a (φ b c)
+    rw [Subtype.mk.injEq]
+    rw [add_assoc]
+  · intro a -- zero_add
+    change φ e a = a
+    dsimp only [φ, e]
+    refine Subtype.ext ?_
+    rw [Subtype.coe_mk]
+    exact zero_add _
+  · intro a -- neg_add_cancel
+    change φ (ψ a) a = e
+    dsimp only [ψ, φ, e]
+    refine Subtype.ext ?_
+    rw [Subtype.coe_mk]
+    rw [neg_add_cancel] -- ∎
+
+end Problem9
