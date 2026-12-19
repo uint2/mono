@@ -1,25 +1,27 @@
-// Diesel-related modules.
-// mod models;
-// mod schema;
-
+mod auth;
+mod environment;
+mod model;
 mod store;
 
-use serde_json::Value;
-// use models::Issue;
-use store::Store;
-
-use std::net::SocketAddr;
-use std::sync::{Arc, Mutex};
-
-use axum::extract::State;
+use axum::extract::{Request, State};
 use axum::http::StatusCode;
-use axum::response::Html;
+use axum::middleware::Next;
+use axum::response::{Html, Response};
 use axum::{Json, Router};
 use firestore::{FirestoreDb, FirestoreDbOptions};
 use serde::{Deserialize, Serialize};
 use url::Url;
 use uuid::Uuid;
 use webauthn_rs::prelude::*;
+
+// Standard Library stuff.
+use std::net::SocketAddr;
+use std::sync::{Arc, Mutex};
+
+// Local stuff.
+use environment::{ACTIVE_ENVIRONMENT, Environment};
+use model::User;
+use store::{AppState, MaguroStore};
 
 fn tokio_runtime() -> tokio::runtime::Runtime {
     tokio::runtime::Builder::new_multi_thread()
@@ -30,31 +32,7 @@ fn tokio_runtime() -> tokio::runtime::Runtime {
         .unwrap()
 }
 
-enum Environment {
-    Localhost,
-    Remote,
-}
-
-const ENVIRONMENT: Environment = Environment::Localhost;
-
-const RP_ID: &str = match ENVIRONMENT {
-    Environment::Localhost => "localhost",
-    _ => unimplemented!(),
-};
-
-const DATABASE_URL: &str = "store.sqlite";
-
-/// Global state of the App.
-#[derive(Clone)]
-struct AppState {
-    webauthn: Arc<Webauthn>,
-    /// Google Firestore
-    gfs: FirestoreDb,
-    store: Arc<Mutex<Store>>,
-}
-
 async fn index() -> Html<&'static str> {
-    println!("GOT HERE");
     Html(
         r#"<!doctype html>
 <html>
@@ -90,7 +68,7 @@ async fn register_start(
     State(state): State<AppState>,
     Json(req): Json<StartRegisterRequest>,
 ) -> Result<Json<CreationChallengeResponse>, (StatusCode, String)> {
-    let mut store = state.store.lock().unwrap();
+    let mut store = state.local();
     let uid = store.user_id.unwrap_or_else(Uuid::new_v4);
     store.user_id = Some(uid);
     store.username = req.username.clone();
@@ -99,7 +77,7 @@ async fn register_start(
         store.passkeys.iter().map(|pk| pk.cred_id().clone()).collect();
 
     let (creation_challenge_response, reg_state) = state
-        .webauthn
+        .webauthn()
         .start_passkey_registration(
             uid,
             &req.username,
@@ -119,26 +97,25 @@ async fn register_finish(
     Json(req): Json<FinishRegisterRequest>,
 ) -> Result<Json<AuthStatus>, (StatusCode, String)> {
     let username: String;
-    let serialized_passkey: String;
+    let registration_state: PasskeyRegistration;
     {
-        let mut store = state.store.lock().unwrap();
-        let registration_state = store
+        let mut store = state.local();
+        registration_state = store
             .pending_reg
             .take()
             .ok_or((StatusCode::BAD_REQUEST, "No pending registration".to_string()))?;
-        let passkey = state
-            .webauthn
-            .finish_passkey_registration(&req.credential, &registration_state)
-            .map_err(|e| (StatusCode::BAD_REQUEST, e.to_string()))?;
         username = store.username.clone();
-        serialized_passkey = serde_json::to_string(&passkey).unwrap();
-        store.passkeys.push(passkey);
     }
 
-    let user = User { firestore_id: "".into(), name: username, serialized_passkey };
+    let passkey = state
+        .webauthn()
+        .finish_passkey_registration(&req.credential, &registration_state)
+        .map_err(|e| (StatusCode::BAD_REQUEST, e.to_string()))?;
+
+    let mut user = User::new(username);
+    user.add_passkey(passkey);
 
     state
-        .gfs
         .fluent()
         .insert()
         .into("users")
@@ -154,13 +131,13 @@ async fn register_finish(
 async fn login_start(
     State(state): State<AppState>,
 ) -> Result<Json<RequestChallengeResponse>, (StatusCode, String)> {
-    let mut store = state.store.lock().unwrap();
+    let mut store = state.local();
     if store.passkeys.is_empty() {
         return Err((StatusCode::BAD_REQUEST, "Register a passkey first".to_string()));
     }
 
     let (request_challenge_response, auth_state) = state
-        .webauthn
+        .webauthn()
         .start_passkey_authentication(&store.passkeys)
         .map_err(|e| (StatusCode::BAD_REQUEST, e.to_string()))?;
 
@@ -172,13 +149,13 @@ async fn login_finish(
     State(state): State<AppState>,
     Json(auth): Json<PublicKeyCredential>,
 ) -> Result<Json<AuthStatus>, (StatusCode, String)> {
-    let mut store = state.store.lock().unwrap();
+    let mut store = state.local();
     let auth_state = store
         .pending_auth
         .take()
         .ok_or((StatusCode::BAD_REQUEST, "No pending authentication".to_string()))?;
     let auth_result = state
-        .webauthn
+        .webauthn()
         .finish_passkey_authentication(&auth, &auth_state)
         .map_err(|e| (StatusCode::UNAUTHORIZED, e.to_string()))?;
 
@@ -191,13 +168,11 @@ async fn login_finish(
     }))
 }
 
-fn initial_state(gfs: FirestoreDb) -> AppState {
-    let webauthn = Arc::new(get_webauthn_instance());
-    let store = Arc::new(Mutex::new(Store {
-        username: "alice".to_string(),
-        ..Default::default()
-    }));
-    AppState { webauthn, store, gfs }
+async fn log_route(req: Request, next: Next) -> Response {
+    let uri_path = req.uri().path();
+    let method = req.method();
+    println!("{method} {uri_path}");
+    next.run(req).await
 }
 
 fn router(gfs: FirestoreDb) -> Router {
@@ -209,19 +184,8 @@ fn router(gfs: FirestoreDb) -> Router {
         .route("/register/finish", post(register_finish))
         .route("/login/start", post(login_start))
         .route("/login/finish", post(login_finish))
-        .with_state(initial_state(gfs))
-}
-
-fn get_webauthn_instance() -> Webauthn {
-    let rp_origin = match ENVIRONMENT {
-        Environment::Localhost => "http://localhost:5173",
-        _ => unimplemented!(),
-    };
-    let rp_origin = Url::parse(rp_origin).expect("Invalid origin");
-    let builder = WebauthnBuilder::new(RP_ID, &rp_origin)
-        .expect("Invalid WebAuthn config")
-        .rp_name("Khang's GitHub Issues");
-    builder.build().expect("Failed to build WebAuthn instance")
+        .route_layer(axum::middleware::from_fn(log_route))
+        .with_state(AppState::new(gfs))
 }
 
 async fn init_firestore_db() -> FirestoreDb {
@@ -235,58 +199,41 @@ async fn init_firestore_db() -> FirestoreDb {
     FirestoreDb::with_options_service_account_key_file(opts, secrets).await.unwrap()
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-struct User {
-    /// Automatically-generated firestore ID.
-    #[serde(skip_deserializing, skip_serializing)]
-    firestore_id: String,
-    /// Username.
-    name: String,
-    /// Passkey.
-    serialized_passkey: String,
-}
-
-impl User {
-    pub fn passkey(&self) -> Option<Passkey> {
-        serde_json::from_str(&self.serialized_passkey).ok()
-    }
-}
-
 async fn async_main(port: Option<u16>) {
     let gfs = init_firestore_db().await;
     println!("{gfs:?}");
     println!("{}", gfs.get_documents_path());
 
-    let raw_doc = gfs
-        .fluent()
-        .select()
-        .from("users")
-        .filter(|q| q.field("name").eq("root"))
-        .query()
-        .await
-        .unwrap();
-    println!("{raw_doc:?}");
-    for x in raw_doc {
-        let mut user = firestore::firestore_document_to_serializable::<User>(&x).unwrap();
-        user.firestore_id = x.name;
-        x.fields;
-    }
-
-    let user = gfs
-        .fluent()
-        .select()
-        .from("users")
-        .filter(|q| q.field("name").eq("root"))
-        .obj::<User>()
-        .query()
-        .await
-        .unwrap();
-    println!("{user:?}");
+    // let raw_doc = gfs
+    //     .fluent()
+    //     .select()
+    //     .from("users")
+    //     .filter(|q| q.field("name").eq("root"))
+    //     .query()
+    //     .await
+    //     .unwrap();
+    // println!("{raw_doc:?}");
+    // for x in raw_doc {
+    //     let mut user = firestore::firestore_document_to_serializable::<User>(&x).unwrap();
+    //     user.firestore_id = x.name;
+    //     x.fields;
+    // }
+    //
+    // let user = gfs
+    //     .fluent()
+    //     .select()
+    //     .from("users")
+    //     .filter(|q| q.field("name").eq("root"))
+    //     .obj::<User>()
+    //     .query()
+    //     .await
+    //     .unwrap();
+    // println!("{user:?}");
 
     let app = router(gfs);
 
-    let addr = match ENVIRONMENT {
-        Environment::Localhost => SocketAddr::from(([0, 0, 0, 0], port.unwrap_or(3000))),
+    let addr = match ACTIVE_ENVIRONMENT {
+        Environment::Local => SocketAddr::from(([0, 0, 0, 0], port.unwrap_or(3000))),
         _ => unimplemented!(),
     };
     let listener = tokio::net::TcpListener::bind(addr).await.unwrap();

@@ -1,0 +1,6 @@
+The vision is to create a small secure website where I can keep notes that I
+program myself.
+
+The frontend plan is up on Figma right now, and the upcoming tasks are to
+establish a CRUD with Issues, and once those are up and running, we move to
+encryption.

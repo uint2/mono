@@ -4,21 +4,17 @@ import { LocationProvider, Router, Route } from "preact-iso";
 import { Header } from "./components/Header.jsx";
 import { Home } from "./pages/Home/index.jsx";
 import { NotFound } from "./pages/_404.jsx";
-import axios from "axios";
 import "./style.css";
 
 export function App() {
   return (
     <LocationProvider>
-      <Header />
-      <main>
-        <Router>
-          <Route path="/" component={Home} />
-          <Route default component={NotFound} />
-        </Router>
-      </main>
+      <Router>
+        <Route path="/" component={Home} />
+        <Route default component={NotFound} />
+      </Router>
     </LocationProvider>
   );
 }
 
-render(<App />, document.getElementById("app"));
+render(<App />, document.getElementById("maguro-app") as any);

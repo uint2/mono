@@ -1,26 +1,27 @@
 {
-	"private": true,
-	"type": "module",
-	"scripts": {
-		"dev": "vite",
-		"build": "vite build",
-		"preview": "vite preview"
-	},
-	"dependencies": {
-		"@simplewebauthn/browser": "^14.2.0",
-		"@simplewebauthn/server": "^14.2.0",
-		"axios": "^1.22.0",
-		"preact": "^11.0.0",
-		"preact-iso": "^2.12.2"
-	},
-	"devDependencies": {
-		"@preact/preset-vite": "^2.10.6",
-		"eslint": "^9.39.5",
-		"eslint-config-preact": "^2.0.0",
-		"typescript": "^7.0.2",
-		"vite": "^8.3.1"
-	},
-	"eslintConfig": {
-		"extends": "preact"
-	}
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@nanostores/preact": "^1.1.1",
+    "@simplewebauthn/browser": "^14.2.0",
+    "axios": "^1.22.0",
+    "nanostores": "^1.5.5",
+    "preact": "^11.0.0",
+    "preact-iso": "^2.12.2"
+  },
+  "devDependencies": {
+    "@preact/preset-vite": "^2.10.6",
+    "eslint": "^9.39.5",
+    "eslint-config-preact": "^2.0.0",
+    "typescript": "^7.0.2",
+    "vite": "^8.3.1"
+  },
+  "eslintConfig": {
+    "extends": "preact"
+  }
 }
